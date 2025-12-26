@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>مغامرة أيوب: من الصوصيال إلى أم البواقي</title>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #004d40;
+            font-family: 'Tajawal', sans-serif;
+        }
+
+        #game-wrapper {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background: skyblue;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            color: white;
+            text-align: center;
+        }
+
+        .menu-card {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(15px);
+            padding: 30px;
+            border-radius: 20px;
+            border: 3px solid #006233;
+            max-width: 90%;
+            width: 400px;
+        }
+
+        h1 { font-size: 2.2rem; margin-bottom: 10px; color: #fff; text-shadow: 2px 2px #d21034; }
+        
+        .play-btn {
+            background: #d21034;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.4rem;
+            border-radius: 50px;
+            cursor: pointer;
+            font-family: 'Tajawal', sans-serif;
+            transition: 0.2s;
+            margin-top: 20px;
+            border-bottom: 4px solid #800000;
+        }
+
+        .play-btn:active { transform: scale(0.95); }
+
+        #hud {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            display: flex;
+            justify-content: space-around;
+            z-index: 50;
+            pointer-events: none;
+        }
+
+        .stat-box {
+            background: rgba(0, 0, 0, 0.6);
+            padding: 10px 15px;
+            border-radius: 10px;
+            color: white;
+            border: 1px solid #fff;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-wrapper">
+        <!-- HUD -->
+        <div id="hud">
+            <div class="stat-box">النقاط: <span id="score-text">0</span></div>
+            <div class="stat-box">الوضعية: <span id="status-text">في الصوصيال</span></div>
+        </div>
+
+        <!-- Start Menu -->
+        <div id="start-menu" class="overlay">
+            <div class="menu-card">
+                <h1>مغامرة أيوب</h1>
+                <p>ساعد أيوب للوصول إلى أم البواقي بعد خروجه من الصوصيال!</p>
+                <button class="play-btn" id="start-btn">انطلاق أيوب!</button>
+            </div>
+        </div>
+
+        <!-- Game Over Menu -->
+        <div id="game-over-menu" class="overlay" style="display: none;">
+            <div class="menu-card">
+                <h1 style="color: #d21034;">يا حوجي!</h1>
+                <p id="final-score">أيوب حابس هنا..</p>
+                <button class="play-btn" id="retry-btn">إعادة المحاولة</button>
+            </div>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <script>
+        window.onload = function() {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const startBtn = document.getElementById('start-btn');
+            const retryBtn = document.getElementById('retry-btn');
+            const startMenu = document.getElementById('start-menu');
+            const gameOverMenu = document.getElementById('game-over-menu');
+            const scoreText = document.getElementById('score-text');
+            const statusText = document.getElementById('status-text');
+
+            let animationId;
+            let isRunning = false;
+            let score = 0;
+            let speed = 7;
+            let obstacles = [];
+            let signs = [];
+            let frame = 0;
+
+            const player = {
+                x: 80,
+                y: 0,
+                w: 40,
+                h: 60,
+                dy: 0,
+                jump: 15,
+                gravity: 0.8,
+                grounded: false
+            };
+
+            function resize() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+                player.y = canvas.height - 160;
+            }
+            window.addEventListener('resize', resize);
+            resize();
+
+            function doJump() {
+                if (player.grounded && isRunning) {
+                    player.dy = -player.jump;
+                    player.grounded = false;
+                }
+            }
+
+            window.addEventListener('keydown', (e) => { if (e.code === 'Space') doJump(); });
+            window.addEventListener('touchstart', (e) => { if (isRunning) { e.preventDefault(); doJump(); } }, {passive: false});
+
+            function addSign(txt) {
+                signs.push({ x: canvas.width, y: 150, w: 200, h: 80, text: txt });
+            }
+
+            function update() {
+                if (!isRunning) return;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // Background
+                ctx.fillStyle = '#87CEEB';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#444'; // Road
+                ctx.fillRect(0, canvas.height - 100, canvas.width, 100);
+
+                // Logic for Signs
+                if (frame === 10) addSign("أيوب خرج من الصوصيال");
+                if (score === 100) addSign("أم البواقي 5 كلم");
+                if (score === 250) addSign("أم البواقي 2 كلم");
+                if (score === 400) addSign("أم البواقي 1 كلم");
+                if (score === 550) addSign("وصلنا لأم البواقي!");
+
+                // Draw Signs
+                for (let i = signs.length - 1; i >= 0; i--) {
+                    let s = signs[i];
+                    s.x -= speed;
+                    ctx.fillStyle = '#004d40';
+                    ctx.fillRect(s.x, s.y, s.w, s.h);
+                    ctx.strokeStyle = '#fff';
+                    ctx.strokeRect(s.x+5, s.y+5, s.w-10, s.h-10);
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 16px Tajawal';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(s.text, s.x + s.w/2, s.y + s.h/2 + 5);
+                    if (s.x + s.w < 0) signs.splice(i, 1);
+                }
+
+                // Player
+                player.dy += player.gravity;
+                player.y += player.dy;
+                if (player.y > canvas.height - 100 - player.h) {
+                    player.y = canvas.height - 100 - player.h;
+                    player.dy = 0;
+                    player.grounded = true;
+                }
+
+                // Draw Player
+                ctx.fillStyle = '#006233';
+                ctx.fillRect(player.x, player.y, player.w, player.h);
+                ctx.fillStyle = '#ffdbac';
+                ctx.fillRect(player.x+5, player.y-25, 30, 30);
+
+                // Obstacles
+                if (frame % 90 === 0) {
+                    obstacles.push({ x: canvas.width, y: canvas.height - 150, w: 40, h: 50 });
+                }
+
+                for (let i = obstacles.length - 1; i >= 0; i--) {
+                    let o = obstacles[i];
+                    o.x -= speed;
+                    ctx.fillStyle = '#d21034';
+                    ctx.fillRect(o.x, o.y, o.w, o.h);
+
+                    if (player.x < o.x + o.w && player.x + player.w > o.x && 
+                        player.y < o.y + o.h && player.y + player.h > o.y) {
+                        isRunning = false;
+                        gameOverMenu.style.display = 'flex';
+                    }
+                    if (o.x + o.w < 0) {
+                        obstacles.splice(i, 1);
+                        score += 10;
+                        scoreText.innerText = score;
+                        if (score > 550) statusText.innerText = "في أم البواقي";
+                        else if (score > 10) statusText.innerText = "في الطريق السريع";
+                        speed += 0.05;
+                    }
+                }
+
+                frame++;
+                animationId = requestAnimationFrame(update);
+            }
+
+            function start() {
+                score = 0;
+                frame = 0;
+                speed = 7;
+                obstacles = [];
+                signs = [];
+                player.dy = 0;
+                isRunning = true;
+                startMenu.style.display = 'none';
+                gameOverMenu.style.display = 'none';
+                statusText.innerText = "خروج من الصوصيال";
+                update();
+            }
+
+            startBtn.onclick = start;
+            retryBtn.onclick = start;
+        };
+    </script>
+</body>
+</html>
+
